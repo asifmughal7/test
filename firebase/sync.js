@@ -393,4 +393,35 @@
         const cntWh = document.getElementById('cnt-warehouse');
         if (cntProd) cntProd.textContent = (state.production || []).length;
         if (cntCli) cntCli.textContent = (state.clients || []).length;
-        if (cntWh) cntWh.textContent = (
+        if (cntWh) cntWh.textContent = (state.warehouse || []).length;
+
+        const kpiActive = document.getElementById('kpi-active');
+        const kpiWh = document.getElementById('kpi-wh');
+        const kpiMonthly = document.getElementById('kpi-monthly');
+        if (kpiActive) kpiActive.textContent = (state.production || []).length;
+        if (kpiWh) kpiWh.textContent = (state.warehouse || []).length;
+        if (kpiMonthly) kpiMonthly.textContent = Number(state.monthlyReadyDoors) || 0;
+
+        window.renderProduction?.();
+        window.renderClients?.();
+        window.renderReport?.();
+        window.renderWarehouse?.();
+        window.renderUsers?.();
+    };
+
+    window.__ajLoadStateLocal();
+
+    window.addEventListener('DOMContentLoaded', () => {
+        try {
+            const savedSession = localStorage.getItem(SESSION_KEY);
+            if (savedSession && typeof window.__ajInitSessionUI === 'function') {
+                const parsedUser = JSON.parse(savedSession);
+                if (parsedUser && parsedUser.username) {
+                    window.__ajInitSessionUI(parsedUser);
+                    return;
+                }
+            }
+        } catch (_) {}
+        window.renderAll();
+    });
+})();
