@@ -1,4 +1,5 @@
 (() => {
+    const SESSION_KEY = 'aj_prod_tracker_v2_session';
     const PERM_OPTIONS = [
         { key: 'production', label: 'تحت التصنيع' },
         { key: 'clients', label: 'العملاء' },
@@ -6,6 +7,48 @@
         { key: 'warehouse', label: 'المستودع' },
         { key: 'users', label: 'العمل / المستخدمون' }
     ];
+
+    window.__ajInitSessionUI = function (user) {
+        if (!user) return;
+        window.__ajSession = user;
+        try {
+            localStorage.setItem(SESSION_KEY, JSON.stringify(user));
+        } catch (_) {}
+
+        document.getElementById('login-screen')?.classList.add('hidden');
+        document.getElementById('app-shell')?.classList.remove('hidden');
+
+        const nameEl = document.getElementById('hdr-name');
+        const roleEl = document.getElementById('hdr-role');
+        const avatarEl = document.getElementById('hdr-avatar');
+        if (nameEl) nameEl.textContent = user.name || user.username || '-';
+        if (avatarEl) avatarEl.textContent = String(user.name || user.username || 'A').trim().charAt(0).toUpperCase();
+
+        const perms = Array.isArray(user.perms) ? user.perms : [];
+        const isAdmin = perms.includes('*');
+        if (roleEl) roleEl.textContent = isAdmin ? 'مدير النظام (صلاحيات كاملة)' : 'مستخدم';
+
+        const adminActions = document.getElementById('prod-admin-actions');
+        const toggleWrap = document.getElementById('prod-toggle-wrap');
+        const resetRepBtn = document.getElementById('btn-reset-report');
+        const selfPwdBtn = document.getElementById('btn-self-pwd');
+        if (adminActions) adminActions.classList.toggle('hidden', !isAdmin && !perms.includes('production'));
+        if (toggleWrap) toggleWrap.classList.remove('hidden');
+        if (resetRepBtn) resetRepBtn.classList.toggle('hidden', !isAdmin);
+        if (selfPwdBtn) selfPwdBtn.classList.remove('hidden');
+
+        const allTabs = ['production', 'clients', 'report', 'warehouse', 'users'];
+        let firstAllowedTab = null;
+        document.querySelectorAll('.nav-tab').forEach(btn => {
+            const tab = btn.getAttribute('data-tab');
+            const allowed = isAdmin || perms.includes(tab);
+            btn.classList.toggle('hidden', !allowed);
+            if (allowed && !firstAllowedTab) firstAllowedTab = tab;
+        });
+
+        window.switchTab?.(firstAllowedTab || 'production');
+        window.renderAll?.();
+    };
 
     function renderPermsBox(selectedPerms = []) {
         const box = document.getElementById('usr-perms-box');
@@ -165,14 +208,41 @@
         }
 
         if (errEl) errEl.classList.add('hidden');
-        window.__ajInitSessionUI?.(found);
+        window.__ajInitSessionUI(found);
     };
 
     window.doLogout = function () {
-        try { localStorage.removeItem('aj_prod_tracker_v2_session'); } catch (_) {}
+        try { localStorage.removeItem(SESSION_KEY); } catch (_) {}
         window.__ajSession = null;
         document.getElementById('app-shell')?.classList.add('hidden');
         document.getElementById('login-screen')?.classList.remove('hidden');
+    };
+
+    window.openPwdModal = function () {
+        document.getElementById('pwd-modal')?.classList.remove('hidden');
+    };
+
+    window.closePwdModal = function () {
+        document.getElementById('pwd-modal')?.classList.add('hidden');
+    };
+
+    window.handleSelfPwdSubmit = async function (e) {
+        e.preventDefault();
+        const oldP = String(document.getElementById('old-pwd')?.value || '').trim();
+        const newP = String(document.getElementById('new-pwd')?.value || '').trim();
+        const curr = window.__ajSession;
+        if (!curr || oldP !== String(curr.password)) {
+            window.__ajToast?.('كلمة المرور الحالية غير صحيحة', 'err');
+            return;
+        }
+        curr.password = newP;
+        const idx = (window.__ajState?.users || []).findIndex(u => String(u.id) === String(curr.id));
+        if (idx > -1) {
+            window.__ajState.users[idx].password = newP;
+            await window.syncDoc?.('users', window.__ajState.users[idx]);
+        }
+        window.closePwdModal();
+        window.__ajToast?.('تم تغيير كلمة المرور بنجاح');
     };
 
     window.resetMonthlyTarget = async function () {
