@@ -8,7 +8,7 @@
             id: 'usr_admin',
             name: 'آصف جاوید',
             username: 'admin',
-            password: '123',
+            password: '1234',
             perms: ['*']
         }
     ];
