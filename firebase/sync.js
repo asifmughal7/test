@@ -1,5 +1,5 @@
 (() => {
-    const MAX_COLORS_PER_TYPE = 4;
+    const MAX_COLORS_PER_TYPE = 5;
     const STORAGE_KEY = 'aj_prod_tracker_v2_state';
     const SESSION_KEY = 'aj_prod_tracker_v2_session';
 
@@ -7,8 +7,8 @@
         {
             id: 'usr_admin',
             name: 'آصف جاوید',
-            username: 'admin',
-            password: '1234',
+            username: 'aj',
+            password: '2087',
             perms: ['*']
         }
     ];
@@ -101,6 +101,8 @@
         } catch (_) {}
     };
 
+    window.__ajLoadStateLocal();
+
     window.syncDoc = async function (collectionName, docObj) {
         saveLocalState();
         if (__cloudPushFn && docObj && docObj.id) {
@@ -117,6 +119,22 @@
                 await __cloudPushFn('delete', collectionName, { id: docId });
             } catch (_) {}
         }
+    };
+
+    window.__ajInitSessionUI = function (userObj) {
+        window.__ajSession = userObj;
+        try {
+            localStorage.setItem(SESSION_KEY, JSON.stringify({ username: userObj.username }));
+        } catch (_) {}
+        document.getElementById('login-screen')?.classList.add('hidden');
+        document.getElementById('app-shell')?.classList.remove('hidden');
+        const nameEl = document.getElementById('hdr-name');
+        const roleEl = document.getElementById('hdr-role');
+        const avEl = document.getElementById('hdr-avatar');
+        if (nameEl) nameEl.textContent = userObj.name || userObj.username;
+        if (roleEl) roleEl.textContent = (userObj.perms || []).includes('*') ? 'كامل الصلاحيات (Admin)' : 'مستخدم';
+        if (avEl) avEl.textContent = (userObj.name || userObj.username || 'A').charAt(0);
+        window.renderAll?.();
     };
 
     window.__ajGetColorSummaryText = function (item) {
@@ -189,36 +207,9 @@
     let modalFlatColors = [{ color: '', qty: 0 }];
     let modalUColors = [{ color: '', qty: 0 }];
 
-    function renderColorRowsUI() {
-        const flatWrap = document.getElementById('flat-color-rows');
-        const uWrap = document.getElementById('u-color-rows');
-        let flatSum = 0;
-        let uSum = 0;
-
-        if (flatWrap) {
-            flatWrap.innerHTML = modalFlatColors.map((row, idx) => {
-                flatSum += Number(row.qty) || 0;
-                return `
-                <div class="flex gap-2 items-center">
-                    <input type="text" value="${row.color || ''}" oninput="window.__ajUpdateColorRow('flat', ${idx}, 'color', this.value)" placeholder="لون الفلات" class="flex-1 px-2.5 py-1.5 rounded-xl border bg-white text-xs font-bold" />
-                    <input type="number" step="0.5" min="0" value="${row.qty || 0}" oninput="window.__ajUpdateColorRow('flat', ${idx}, 'qty', this.value)" placeholder="العدد" class="w-24 px-2.5 py-1.5 rounded-xl border bg-white text-xs font-bold text-center" />
-                    ${modalFlatColors.length > 1 ? `<button type="button" onclick="window.__ajRemoveColorRow('flat', ${idx})" class="px-2 py-1 rounded-lg bg-red-100 text-red-700 text-xs font-black">✕</button>` : ''}
-                </div>`;
-            }).join('');
-        }
-
-        if (uWrap) {
-            uWrap.innerHTML = modalUColors.map((row, idx) => {
-                uSum += Number(row.qty) || 0;
-                return `
-                <div class="flex gap-2 items-center">
-                    <input type="text" value="${row.color || ''}" oninput="window.__ajUpdateColorRow('u', ${idx}, 'color', this.value)" placeholder="لون U" class="flex-1 px-2.5 py-1.5 rounded-xl border bg-white text-xs font-bold" />
-                    <input type="number" step="0.5" min="0" value="${row.qty || 0}" oninput="window.__ajUpdateColorRow('u', ${idx}, 'qty', this.value)" placeholder="العدد" class="w-24 px-2.5 py-1.5 rounded-xl border bg-white text-xs font-bold text-center" />
-                    ${modalUColors.length > 1 ? `<button type="button" onclick="window.__ajRemoveColorRow('u', ${idx})" class="px-2 py-1 rounded-lg bg-red-100 text-red-700 text-xs font-black">✕</button>` : ''}
-                </div>`;
-            }).join('');
-        }
-
+    function updateModalTotalsOnly() {
+        const flatSum = modalFlatColors.reduce((s, r) => s + (Number(r.qty) || 0), 0);
+        const uSum = modalUColors.reduce((s, r) => s + (Number(r.qty) || 0), 0);
         const fEl = document.getElementById('ord-flat');
         const uEl = document.getElementById('ord-u');
         if (fEl) fEl.textContent = flatSum;
@@ -229,11 +220,40 @@
         if (hbTot) hbTot.textContent = `حلق: ${tot * 2.5} | برواز: ${tot * 5}`;
     }
 
+    function renderColorRowsUI() {
+        const flatWrap = document.getElementById('flat-color-rows');
+        const uWrap = document.getElementById('u-color-rows');
+
+        if (flatWrap) {
+            flatWrap.innerHTML = modalFlatColors.map((row, idx) => `
+                <div class="flex gap-2 items-center">
+                    <input type="text" value="${row.color || ''}" oninput="window.__ajUpdateColorRow('flat', ${idx}, 'color', this.value)" placeholder="لون الفلات" class="flex-1 px-2.5 py-1.5 rounded-xl border bg-white text-xs font-bold" />
+                    <input type="number" step="0.5" min="0" value="${row.qty ?? 0}" oninput="window.__ajUpdateColorRow('flat', ${idx}, 'qty', this.value)" placeholder="العدد" class="w-24 px-2.5 py-1.5 rounded-xl border bg-white text-xs font-bold text-center" />
+                    ${modalFlatColors.length > 1 ? `<button type="button" onclick="window.__ajRemoveColorRow('flat', ${idx})" class="px-2 py-1 rounded-lg bg-red-100 text-red-700 text-xs font-black">✕</button>` : ''}
+                </div>`).join('');
+        }
+
+        if (uWrap) {
+            uWrap.innerHTML = modalUColors.map((row, idx) => `
+                <div class="flex gap-2 items-center">
+                    <input type="text" value="${row.color || ''}" oninput="window.__ajUpdateColorRow('u', ${idx}, 'color', this.value)" placeholder="لون U" class="flex-1 px-2.5 py-1.5 rounded-xl border bg-white text-xs font-bold" />
+                    <input type="number" step="0.5" min="0" value="${row.qty ?? 0}" oninput="window.__ajUpdateColorRow('u', ${idx}, 'qty', this.value)" placeholder="العدد" class="w-24 px-2.5 py-1.5 rounded-xl border bg-white text-xs font-bold text-center" />
+                    ${modalUColors.length > 1 ? `<button type="button" onclick="window.__ajRemoveColorRow('u', ${idx})" class="px-2 py-1 rounded-lg bg-red-100 text-red-700 text-xs font-black">✕</button>` : ''}
+                </div>`).join('');
+        }
+
+        updateModalTotalsOnly();
+    }
+
     window.__ajUpdateColorRow = function (type, idx, field, val) {
         const arr = type === 'flat' ? modalFlatColors : modalUColors;
         if (!arr[idx]) return;
-        arr[idx][field] = field === 'qty' ? Number(val) || 0 : val;
-        renderColorRowsUI();
+        if (field === 'qty') {
+            arr[idx].qty = val === '' ? 0 : Math.max(0, Number(val) || 0);
+        } else {
+            arr[idx].color = val;
+        }
+        updateModalTotalsOnly();
     };
 
     window.__ajRemoveColorRow = function (type, idx) {
@@ -388,6 +408,7 @@
 
     window.renderAll = function () {
         const state = window.__ajState;
+        if (!state) return;
         const cntProd = document.getElementById('cnt-production');
         const cntCli = document.getElementById('cnt-clients');
         const cntWh = document.getElementById('cnt-warehouse');
@@ -396,9 +417,15 @@
         if (cntWh) cntWh.textContent = (state.warehouse || []).length;
 
         const kpiActive = document.getElementById('kpi-active');
+        const kpiDoors = document.getElementById('kpi-doors');
+        const kpiReady = document.getElementById('kpi-ready');
         const kpiWh = document.getElementById('kpi-wh');
         const kpiMonthly = document.getElementById('kpi-monthly');
+
+        const totDoors = (state.production || []).reduce((s, o) => s + ((Number(o.flatDoors) || 0) + (Number(o.uDoors) || 0)), 0);
         if (kpiActive) kpiActive.textContent = (state.production || []).length;
+        if (kpiDoors) kpiDoors.textContent = totDoors;
+        if (kpiReady) kpiReady.textContent = (state.production || []).filter(o => (Number(o.remF) || 0) <= 0 && (Number(o.remG) || 0) <= 0 && (Number(o.remK) || 0) <= 0 && (Number(o.remL) || 0) <= 0).length;
         if (kpiWh) kpiWh.textContent = (state.warehouse || []).length;
         if (kpiMonthly) kpiMonthly.textContent = Number(state.monthlyReadyDoors) || 0;
 
@@ -407,21 +434,9 @@
         window.renderReport?.();
         window.renderWarehouse?.();
         window.renderUsers?.();
+        saveLocalState();
     };
-
-    window.__ajLoadStateLocal();
-
-    window.addEventListener('DOMContentLoaded', () => {
-        try {
-            const savedSession = localStorage.getItem(SESSION_KEY);
-            if (savedSession && typeof window.__ajInitSessionUI === 'function') {
-                const parsedUser = JSON.parse(savedSession);
-                if (parsedUser && parsedUser.username) {
-                    window.__ajInitSessionUI(parsedUser);
-                    return;
-                }
-            }
-        } catch (_) {}
-        window.renderAll();
-    });
 })();
+```[cite: 2, 3, 6]
+
+یہ سٹیپ 1 مکمل کر کے بتائیں کہ آپ نے `firebase/sync.js` اپ ڈیٹ کر لیا ہے یا کوئی مسئلہ آیا، پھر میں آپ کو سٹیپ 2 (`production.js`) کا کوڈ دوں گا۔
