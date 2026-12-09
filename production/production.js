@@ -1,6 +1,14 @@
 (() => {
+    const DELAY_DAYS = 3;
+
     function getTotalDoors(order) {
         return (Number(order?.flatDoors) || 0) + (Number(order?.uDoors) || 0);
+    }
+
+    function getDaysElapsed(createdAt) {
+        const ts = typeof createdAt === 'number' ? createdAt : Date.parse(createdAt || '');
+        if (!ts || Number.isNaN(ts)) return 0;
+        return Math.floor((Date.now() - ts) / 86400000);
     }
 
     function calcOrderPercent(order) {
@@ -21,6 +29,27 @@
         const doneUnits = doneF + doneG + doneK + doneL;
         return Math.min(100, Math.max(0, Math.round((doneUnits / totalUnits) * 100)));
     }
+
+    window.saveTableRowNumbers = async function (orderId) {
+        const state = window.__ajState;
+        if (!state) return;
+        const ord = (state.production || []).find(o => String(o.id) === String(orderId));
+        if (!ord) return;
+
+        const fVal = Math.max(0, Number(document.getElementById(`tbl-remF-${orderId}`)?.value) || 0);
+        const gVal = Math.max(0, Number(document.getElementById(`tbl-remG-${orderId}`)?.value) || 0);
+        const kVal = Math.max(0, Number(document.getElementById(`tbl-remK-${orderId}`)?.value) || 0);
+        const lVal = Math.max(0, Number(document.getElementById(`tbl-remL-${orderId}`)?.value) || 0);
+
+        ord.remF = fVal;
+        ord.remG = gVal;
+        ord.remK = kVal;
+        ord.remL = lVal;
+
+        window.renderAll?.();
+        window.__ajToast?.(`تم تحديث أرقام ملف #${ord.fileNo}`);
+        await window.syncDoc?.('production', ord);
+    };
 
     window.pushClientToProduction = async function (clientId) {
         const state = window.__ajState;
@@ -49,7 +78,7 @@
             remK: Number((tot * 2.5).toFixed(2)),
             remL: Number((tot * 5).toFixed(2)),
             stageColors: window.__ajBuildInitialStageColorMap ? window.__ajBuildInitialStageColorMap(cli) : {},
-            createdAt: new Date().toISOString()
+            createdAt: Date.now()
         };
 
         state.production.unshift(prodObj);
@@ -83,8 +112,10 @@
 
         const list = (Array.isArray(state.production) ? state.production : []).filter(o => {
             const pct = calcOrderPercent(o);
+            const isDelayed = pct < 100 && getDaysElapsed(o.createdAt) >= DELAY_DAYS;
             if (filterVal === 'ready' && pct < 100) return false;
             if (filterVal === 'active' && pct >= 100) return false;
+            if (filterVal === 'delayed' && !isDelayed) return false;
             if (!q) return true;
             const fMatch = String(o.fileNo || '').toLowerCase().includes(q);
             const nMatch = String(o.clientName || '').toLowerCase().includes(q);
@@ -97,10 +128,15 @@
             cardsEl.innerHTML = list.map(o => {
                 const pct = calcOrderPercent(o);
                 const tot = getTotalDoors(o);
+                const days = getDaysElapsed(o.createdAt);
+                const isDelayed = pct < 100 && days >= DELAY_DAYS;
                 return `
-                <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2.5">
+                <div class="bg-white rounded-2xl p-4 border-2 ${isDelayed ? 'card-delay-blink border-red-500 bg-red-50/40' : 'border-slate-200'} shadow-sm space-y-2.5">
                     <div class="flex items-center justify-between gap-2">
-                        <span class="px-2.5 py-0.5 rounded-full bg-slate-900 text-amber-300 text-xs font-black">#${o.fileNo}</span>
+                        <div class="flex items-center gap-2">
+                            <span class="px-2.5 py-0.5 rounded-full bg-slate-900 text-amber-300 text-xs font-black">#${o.fileNo}</span>
+                            ${isDelayed ? `<span class="px-2 py-0.5 rounded-full bg-red-600 text-white text-[11px] font-black">متأخر (${days} أيام)</span>` : ''}
+                        </div>
                         <span class="text-xs font-black ${pct >= 100 ? 'text-emerald-600' : 'text-blue-700'}">${pct}% جاهز</span>
                     </div>
                     <h3 class="text-base font-black text-slate-900">${o.clientName}</h3>
@@ -119,25 +155,30 @@
         if (tbody) {
             tbody.innerHTML = list.map(o => {
                 const pct = calcOrderPercent(o);
+                const days = getDaysElapsed(o.createdAt);
+                const isDelayed = pct < 100 && days >= DELAY_DAYS;
+                const numCls = 'w-16 px-1.5 py-1 rounded border border-slate-300 text-center font-black bg-white';
                 return `
-                <tr>
+                <tr class="${isDelayed ? 'bg-red-50' : ''}">
                     <td class="py-2 px-2.5 font-black">#${o.fileNo}</td>
                     <td class="py-2 px-3 text-right font-extrabold">${o.clientName}</td>
                     <td class="py-2 px-2">${window.__ajGetColorSummaryText ? window.__ajGetColorSummaryText(o) : (o.color || '-')}</td>
                     <td class="py-2 px-2">${o.flatDoors || 0}</td>
                     <td class="py-2 px-2">${o.uDoors || 0}</td>
-                    <td class="py-2 px-2">${o.remF ?? 0}</td>
-                    <td class="py-2 px-2">${o.remG ?? 0}</td>
-                    <td class="py-2 px-2">${o.remK ?? 0}</td>
-                    <td class="py-2 px-2">${o.remL ?? 0}</td>
+                    <td class="py-2 px-2"><input id="tbl-remF-${o.id}" type="number" step="0.5" min="0" value="${o.remF ?? 0}" class="${numCls}" /></td>
+                    <td class="py-2 px-2"><input id="tbl-remG-${o.id}" type="number" step="0.5" min="0" value="${o.remG ?? 0}" class="${numCls}" /></td>
+                    <td class="py-2 px-2"><input id="tbl-remK-${o.id}" type="number" step="0.5" min="0" value="${o.remK ?? 0}" class="${numCls}" /></td>
+                    <td class="py-2 px-2"><input id="tbl-remL-${o.id}" type="number" step="0.5" min="0" value="${o.remL ?? 0}" class="${numCls}" /></td>
                     <td class="py-2 px-2">-</td>
                     <td class="py-2 px-2">-</td>
                     <td class="py-2 px-2">-</td>
                     <td class="py-2 px-2">-</td>
                     <td class="py-2 px-2">-</td>
                     <td class="py-2 px-2 font-black">${pct}%</td>
-                    <td class="py-2 px-2">${pct >= 100 ? 'جاهز' : 'قيد التنفيذ'}</td>
-                    <td class="py-2 px-3">-</td>
+                    <td class="py-2 px-2">${isDelayed ? `متأخر (${days}ي)` : (pct >= 100 ? 'جاهز' : 'قيد التنفيذ')}</td>
+                    <td class="py-2 px-3 whitespace-nowrap">
+                        <button type="button" onclick="window.saveTableRowNumbers('${o.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black">حفظ</button>
+                    </td>
                     <td class="py-2 px-3">-</td>
                     <td class="py-2 px-3">-</td>
                 </tr>`;
